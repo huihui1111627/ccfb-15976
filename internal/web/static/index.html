@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>链路聚合（LACP）模拟控制台</title>
+<style>
+  :root {
+    --bg:#0f1419; --panel:#1a2230; --panel2:#222d3f; --line:#2d3a4f;
+    --txt:#d7e0ec; --muted:#8295ab; --green:#3ddc97; --red:#ff6b6b;
+    --amber:#ffc857; --blue:#5aa9ff; --purple:#b39dff; --teal:#4fd1c5;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt);
+    font-family:-apple-system,"PingFang SC","Microsoft YaHei",monospace,"Segoe UI",sans-serif; font-size:13px; }
+  header { display:flex; align-items:center; gap:14px; padding:10px 18px;
+    background:var(--panel); border-bottom:1px solid var(--line); position:sticky; top:0; z-index:10; flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0; font-weight:600; }
+  .clock { color:var(--blue); font-weight:600; }
+  button { background:var(--panel2); color:var(--txt); border:1px solid var(--line);
+    border-radius:6px; padding:5px 12px; cursor:pointer; font-size:12px; }
+  button:hover { border-color:var(--blue); color:var(--blue); }
+  button.primary { background:#1d3a5f; border-color:#2c5d8f; }
+  input { background:var(--panel2); border:1px solid var(--line); color:var(--txt);
+    border-radius:5px; padding:4px 8px; font-size:12px; width:70px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; padding:14px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .card h2 { font-size:14px; margin:0 0 10px; color:var(--blue); display:flex; justify-content:space-between; align-items:center; }
+  .full { grid-column:1 / -1; }
+  .device { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:10px; margin-bottom:10px; }
+  .device .dname { font-weight:600; margin-bottom:8px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .badge { font-size:11px; padding:2px 8px; border-radius:10px; border:1px solid var(--line); }
+  .badge.auth { background:#1d3a5f; color:var(--blue); border-color:#2c5d8f; }
+  .badge.op-up { background:#10331f; color:var(--green); border-color:#1f6b41; }
+  .badge.op-down { background:#3a1717; color:var(--red); border-color:#6e2a2a; }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  th,td { text-align:left; padding:5px 7px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th { color:var(--muted); font-weight:500; }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:5px; }
+  .dot.ready { background:var(--green); box-shadow:0 0 6px var(--green); }
+  .dot.standby { background:var(--amber); }
+  .dot.down { background:var(--red); }
+  .dot.detached { background:#566579; }
+  .state { font-size:11px; color:var(--muted); }
+  .block { color:var(--red); font-size:11px; }
+  .bits { letter-spacing:.5px; }
+  .bit-on { color:var(--teal); font-weight:600; }
+  .bit-off { color:#3a4759; }
+  .cable-row { display:flex; align-items:center; gap:8px; padding:6px 8px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  .cable-up { color:var(--green); }
+  .cable-down { color:var(--red); }
+  .mini { font-size:11px; color:var(--muted); }
+  .flowbar { display:flex; align-items:center; gap:6px; margin:3px 0; }
+  .flowbar .fname { width:150px; color:var(--purple); }
+  .track { flex:1; height:14px; background:var(--panel2); border-radius:7px; overflow:hidden; position:relative; }
+  .fill { height:100%; background:linear-gradient(90deg,#2c5d8f,#5aa9ff); }
+  .stall { color:var(--red); font-weight:600; }
+  #events { max-height:340px; overflow:auto; font-size:11.5px; }
+  .ev { padding:3px 6px; border-bottom:1px solid var(--line); display:flex; gap:8px; }
+  .ev .t { color:var(--muted); width:78px; flex-shrink:0; }
+  .ev .code { width:150px; flex-shrink:0; color:var(--teal); }
+  .ev.join .code { color:var(--green); }
+  .ev.exit .code, .ev.down .code { color:var(--red); }
+  .ev.timeout .code { color:var(--amber); }
+  .ctrl { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+  .ctrl select { background:var(--panel2); color:var(--txt); border:1px solid var(--line); border-radius:5px; padding:4px; font-size:12px; }
+  .rec { display:flex; justify-content:space-between; padding:4px 6px; border-bottom:1px solid var(--line); }
+  .rec .dur { color:var(--amber); font-weight:600; }
+  .legend { color:var(--muted); font-size:11px; margin-top:6px; }
+  .counter-cell { text-align:right; font-variant-numeric:tabular-nums; }
+  .err { color:var(--red); }
+  .scrollx { overflow-x:auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🔗 链路聚合 LACP 模拟控制台</h1>
+  <span class="clock">仿真时刻 <span id="clock">0</span> ms（tick <span id="tick">0</span>）</span>
+  <div class="ctrl">
+    <button class="primary" onclick="step(1)">单步</button>
+    <button onclick="step(5)">前进 5</button>
+    <button onclick="step(20)">前进 20</button>
+    <button id="autoBtn" onclick="toggleAuto()">自动运行</button>
+    <button onclick="resetSim()">重置</button>
+    <label class="mini">种子 <input id="seed" value="42" style="width:80px"></label>
+  </div>
+</header>
+
+<div class="grid">
+  <div class="card full">
+    <h2>① 聚合组与成员端口状态
+      <span class="legend">绿点=活动成员(Ready) 黄点=热备 红点=故障/被阻挡 灰点=未附着</span>
+    </h2>
+    <div id="groups"></div>
+  </div>
+
+  <div class="card">
+    <h2>② 线缆（光纤）与故障注入</h2>
+    <div id="cables"></div>
+    <div class="legend">可手动通断、设置误码率、改接到 D3 模拟接错设备。</div>
+  </div>
+
+  <div class="card">
+    <h2>③ 流量分布（按流哈希到成员）</h2>
+    <div id="flows" class="scrollx"></div>
+  </div>
+
+  <div class="card">
+    <h2>④ 成员加入/退出时间线 & 协商过程</h2>
+    <div id="events"></div>
+  </div>
+
+  <div class="card">
+    <h2>⑤ 成员变化后流量恢复时间</h2>
+    <div id="recovery"></div>
+  </div>
+</div>
+
+<script>
+let snap = null;
+let autoTimer = null;
+
+async function api(path, body) {
+  const opt = body ? {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)} : {};
+  const r = await fetch(path, opt);
+  snap = await r.json();
+  if (snap.error) { alert(snap.error); return null; }
+  render();
+  return snap;
+}
+function step(n) { api('/api/tick', {n}); }
+function toggleAuto() {
+  const btn = document.getElementById('autoBtn');
+  if (autoTimer) { clearInterval(autoTimer); autoTimer=null; btn.textContent='自动运行'; }
+  else { autoTimer=setInterval(()=>step(1), 700); btn.textContent='暂停自动'; }
+}
+async function resetSim() {
+  if (autoTimer) { toggleAuto(); }
+  const seed = parseInt(document.getElementById('seed').value)||42;
+  await api('/api/reset', {seed});
+}
+
+function bits(state) {
+  // 按 ACT SHORT AGG SYNC COL DIST DEF EXP 顺序渲染
+  const names = [['ACT',0x01],['SHORT',0x02],['AGG',0x04],['SYNC',0x08],['COL',0x10],['DIST',0x20],['DEF',0x40],['EXP',0x80]];
+  return names.map(([n,b]) => `<span class="${state&b?'bit-on':'bit-off'}">${n}</span>`).join(' ');
+}
+
+function dotClass(p) {
+  if (p.ready) return 'ready';
+  if (p.sel==='STANDBY') return 'standby';
+  if (p.blockReason) return 'down';
+  return 'detached';
+}
+
+function renderGroups() {
+  const el = document.getElementById('groups');
+  el.innerHTML = '';
+  for (const d of snap.devices) {
+    const div = document.createElement('div');
+    div.className = 'device';
+    const authBadge = d.authority ? '<span class="badge auth">权威端(说了算)</span>' : '<span class="badge">从属端</span>';
+    let groupBadges = d.groups.map(g =>
+      `<span class="badge ${g.operational?'op-up':'op-down'}">组${g.id} ${g.operational?'可用':'断开'} (最少${g.minLinks}/Active≤${g.activeLimit||'∞'})</span>`).join('');
+    let head = `<div class="dname">🖧 ${d.name} <span class="mini">系统优先级 ${d.prio} / ${d.mac}</span> ${authBadge} ${groupBadges}</div>`;
+    let rows = d.ports.filter(p=>p.group!==0).map(p => `
+      <tr>
+        <td><span class="dot ${dotClass(p)}"></span>${p.name}</td>
+        <td>${p.speed}M/${p.duplex}</td>
+        <td>优先级${p.prio}</td>
+        <td>${p.sel}</td>
+        <td>${p.mux}</td>
+        <td class="bits">${bits(p.txStateBits)}</td>
+        <td>${p.partner? p.partner.port+'<div class="mini">'+p.partner.system+'</div>' : '<span class="state">无对端</span>'}</td>
+        <td>${p.blockReason? '<span class="block">'+p.blockLabel+'</span>' : '<span class="state">正常</span>'}</td>
+        <td class="counter-cell">发${p.counters.dataTx} 收${p.counters.dataRx}</td>
+        <td class="counter-cell err">误码${p.counters.rxError+p.counters.txError} 丢${p.counters.rxNotReady+p.counters.rxStale+p.counters.rxWrongPort}</td>
+      </tr>`).join('');
+    div.innerHTML = head + `<div class="scrollx"><table><thead><tr>
+      <th>端口</th><th>速率/双工</th><th>端口优先级</th><th>选择</th><th>MUX</th><th>通告状态位</th><th>对端</th><th>阻挡原因</th><th>收发报文</th><th>错误/丢弃</th>
+      </tr></thead><tbody>${rows}</tbody></table></div>`;
+    el.appendChild(div);
+  }
+}
+
+function renderCables() {
+  const el = document.getElementById('cables');
+  el.innerHTML = snap.cables.map(c => `
+    <div class="cable-row">
+      <strong class="${c.up?'cable-up':'cable-down'}">${c.id}</strong>
+      <span>${c.a.device}.${c.a.port} ⇄ ${c.b.device}.${c.b.port}</span>
+      <span class="mini">误码率 ${(c.errRate*100).toFixed(0)}%</span>
+      <button onclick="cableUp('${c.id}', ${!c.up})">${c.up?'断开':'接通'}</button>
+      <button onclick="cableErr('${c.id}', 0.6)">高误码</button>
+      <button onclick="cableErr('${c.id}', 0)">恢复误码</button>
+      <button onclick="rewire('${c.id}')">改接到D3</button>
+      <button onclick="rewireBack('${c.id}')">接回</button>
+    </div>`).join('');
+}
+
+async function cableUp(id, up) { await api('/api/cable', {id, up}); }
+async function cableErr(id, rate) { await api('/api/cable', {id, errRate:rate}); }
+async function rewire(id) {
+  const c = snap.cables.find(x=>x.id===id);
+  await api('/api/rewire', {cable:id, side:'b', ep:{device:'D3-隔壁柜', port:'Gi3/0/1'}});
+}
+async function rewireBack(id) {
+  const c = snap.cables.find(x=>x.id===id);
+  // 演示拓扑中 b 端原本是 D2 的 Gi2/0/x
+  const map = {F1:'Gi2/0/1',F2:'Gi2/0/2',F3:'Gi2/0/3',F4:'Gi2/0/4'};
+  const port = map[id];
+  if (port) await api('/api/rewire', {cable:id, side:'b', ep:{device:'D2-晒盐场', port}});
+}
+
+function renderFlows() {
+  const el = document.getElementById('flows');
+  let html = '';
+  for (const svc of snap.services) {
+    const max = Math.max(1, ...svc.flows.map(f=>f.txPkts));
+    html += `<div class="mini" style="margin:8px 0 4px">业务：${svc.name}（${svc.srcDevice}→${svc.dstDevice}，组${svc.groupId}）
+      备用路径报文：<span class="${svc.backupPkts?'stall':'mini'}">${svc.backupPkts}</span></div>`;
+    for (const f of svc.flows) {
+      const pct = (f.txPkts/max*100).toFixed(0);
+      html += `<div class="flowbar">
+        <span class="fname">${f.id}</span>
+        <div class="track"><div class="fill" style="width:${pct}%"></div></div>
+        <span class="mini" style="width:120px">成员:${f.memberPort||'—'}</span>
+        <span class="mini" style="width:130px">发${f.txPkts}/收${f.rxPkts}</span>
+        <span class="mini" style="width:80px">乱序:${f.reordered}</span>
+        ${f.stalled?'<span class="stall">已暂停→备用</span>':''}
+      </div>`;
+    }
+  }
+  el.innerHTML = html;
+}
+
+function renderEvents() {
+  const el = document.getElementById('events');
+  const evs = snap.events.slice(-120).reverse();
+  el.innerHTML = evs.map(e => {
+    let cls = 'ev';
+    if (e.code.includes('join')||e.code.includes('up')||e.code.includes('recover')) cls+=' join';
+    if (e.code.includes('exit')||e.code.includes('down')||e.code.includes('drop')||e.code.includes('retire')) cls+=' exit';
+    if (e.code.includes('timeout')) cls+=' timeout';
+    return `<div class="${cls}"><span class="t">${(e.timeMs/1000).toFixed(0)}s</span><span class="code">${e.code}</span><span>${e.detail}</span></div>`;
+  }).join('');
+}
+
+function renderRecovery() {
+  const el = document.getElementById('recovery');
+  if (!snap.recoveries.length) { el.innerHTML='<div class="mini">暂无成员变化</div>'; return; }
+  el.innerHTML = snap.recoveries.slice().reverse().map(r => `
+    <div class="rec">
+      <span>${r.groupKey} 故障@${r.downAt}s ${r.recoveredAt?('→ 恢复@'+r.recoveredAt+'s'):'<span class="stall">未恢复</span>'}</span>
+      <span class="dur">${r.recoveredAt? r.durationTicks+' tick ('+(r.durationTicks)+' 仿真秒)':'—'}</span>
+    </div>`).join('');
+}
+
+function render() {
+  if (!snap) return;
+  document.getElementById('clock').textContent = snap.timeMs;
+  document.getElementById('tick').textContent = snap.tick;
+  renderGroups();
+  renderCables();
+  renderFlows();
+  renderEvents();
+  renderRecovery();
+}
+
+api('/api/snapshot');
+setInterval(()=>{ if(!autoTimer) api('/api/snapshot'); }, 3000);
+</script>
+</body>
+</html>
